@@ -3,12 +3,10 @@ import "server-only";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-export function readContent(...pathSegments: string[]) {
-  return readFileSync(
-    path.join(process.cwd(), "content", ...pathSegments),
-    "utf8",
-  );
+export function getContentPath(...pathSegments: string[]) {
+  return path.join(process.cwd(), "content", ...pathSegments);
 }
 
-export const getRootPath = (...paths: string[]) =>
-  path.join(process.cwd(), ...paths);
+export function readContent(...pathSegments: string[]) {
+  return readFileSync(getContentPath(...pathSegments), "utf8");
+}
