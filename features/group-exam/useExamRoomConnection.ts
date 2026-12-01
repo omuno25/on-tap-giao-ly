@@ -19,7 +19,6 @@ import type {
 const ROOM_CONFIG = { appId: "on-tap-giao-ly-group-exam-v1" } as const;
 const ROOM_REJOIN_DELAY_MS = 150;
 const ROOM_JOIN_ERROR_RETRY_DELAY_MS = 2_000;
-const ROOM_HANDSHAKE_TIMEOUT_MS = 20_000;
 const ROOM_HEARTBEAT_INTERVAL_MS = 15_000;
 const ROOM_HEARTBEAT_TIMEOUT_MS = 5_000;
 const ROOM_HEARTBEAT_FAILURE_LIMIT = 2;
@@ -490,26 +489,26 @@ export function useExamRoomConnection({
         ]);
         if (cancelled) return;
 
-        room = joinRoom({ ...ROOM_CONFIG, turnConfig }, `exam-${roomCode}`, {
-          handshakeTimeoutMs: ROOM_HANDSHAKE_TIMEOUT_MS,
-          onJoinError(details) {
-            console.warn("Không thể kết nối một peer P2P:", details);
-            // Room của host vẫn mở nếu chỉ một peer kết nối thất bại. Với
-            // participant chưa nhận diện được host thì peer lỗi cũng có thể
-            // chính là host. Retry sau một nhịp; nếu host khác đã kết nối
-            // thành công trong lúc chờ thì không khởi tạo lại cả room.
-            if (cancelled || role !== "participant") return;
-            const knownHostPeerId = hostPeerIdRef.current;
-            if (knownHostPeerId && details.peerId !== knownHostPeerId) return;
+        room = joinRoom({ ...ROOM_CONFIG, turnConfig }, `exam-${roomCode}`);
+        room.onError((details) => {
+          console.warn("Không thể kết nối một peer P2P:", details);
+          // Room của host vẫn mở nếu chỉ một peer kết nối thất bại. Với
+          // participant chưa nhận diện được host thì peer lỗi cũng có thể
+          // chính là host. Retry sau một nhịp; nếu host khác đã kết nối
+          // thành công trong lúc chờ thì không khởi tạo lại cả room.
+          if (cancelled || role !== "participant") return;
+          const errorPeerId =
+            "peerId" in details ? details.peerId : undefined;
+          const knownHostPeerId = hostPeerIdRef.current;
+          if (knownHostPeerId && errorPeerId !== knownHostPeerId) return;
 
-            setTransportStatus("connecting");
-            if (joinErrorRetryTimeoutId !== null) return;
-            joinErrorRetryTimeoutId = window.setTimeout(() => {
-              joinErrorRetryTimeoutId = null;
-              if (cancelled || hostPeerIdRef.current) return;
-              setAutomaticReconnectToken((current) => current + 1);
-            }, ROOM_JOIN_ERROR_RETRY_DELAY_MS);
-          },
+          setTransportStatus("connecting");
+          if (joinErrorRetryTimeoutId !== null) return;
+          joinErrorRetryTimeoutId = window.setTimeout(() => {
+            joinErrorRetryTimeoutId = null;
+            if (cancelled || hostPeerIdRef.current) return;
+            setAutomaticReconnectToken((current) => current + 1);
+          }, ROOM_JOIN_ERROR_RETRY_DELAY_MS);
         });
         roomRef.current = room;
         const identityAction = room.makeAction<JsonValue>("identity");
@@ -527,7 +526,7 @@ export function useExamRoomConnection({
         roomStateActionRef.current = roomStateAction;
         kickActionRef.current = kickAction;
 
-        identityAction.onMessage = (data, { peerId }) => {
+        identityAction.onMessage((data, { peerId }) => {
           if (!isIdentityPayload(data)) return;
 
           if (role === "host" && data.role === "participant") {
@@ -561,35 +560,35 @@ export function useExamRoomConnection({
               name: data.name,
               peerId,
             });
-            if (pendingStartRef.current?.peerId === peerId) {
-              callbacksRef.current.onStart?.(pendingStartRef.current.start);
+            const pendingStart = pendingStartRef.current;
+            if (pendingStart?.peerId === peerId) {
+              callbacksRef.current.onStart?.(pendingStart.start);
               pendingStartRef.current = null;
             }
-            if (pendingRoomStateRef.current?.peerId === peerId) {
-              callbacksRef.current.onRoomState?.(
-                pendingRoomStateRef.current.state,
-              );
+            const pendingRoomState = pendingRoomStateRef.current;
+            if (pendingRoomState?.peerId === peerId) {
+              callbacksRef.current.onRoomState?.(pendingRoomState.state);
               pendingRoomStateRef.current = null;
             }
           }
-        };
+        });
 
-        startAction.onMessage = (data, { peerId }) => {
+        startAction.onMessage((data, { peerId }) => {
           if (role !== "participant" || !isGroupExamStart(data)) return;
           if (peerId === hostPeerIdRef.current) {
             callbacksRef.current.onStart?.(data);
           } else if (!hostPeerIdRef.current) {
             pendingStartRef.current = { start: data, peerId };
           }
-        };
+        });
 
-        resultAction.onMessage = (data, { peerId }) => {
+        resultAction.onMessage((data, { peerId }) => {
           if (role === "host" && isGroupExamResult(data)) {
             callbacksRef.current.onResult?.(data, peerId);
           }
-        };
+        });
 
-        leaderboardAction.onMessage = (data, { peerId }) => {
+        leaderboardAction.onMessage((data, { peerId }) => {
           if (
             role === "participant" &&
             peerId === hostPeerIdRef.current &&
@@ -597,30 +596,30 @@ export function useExamRoomConnection({
           ) {
             callbacksRef.current.onLeaderboard?.(data);
           }
-        };
+        });
 
-        roomClosedAction.onMessage = (_, { peerId }) => {
+        roomClosedAction.onMessage((_, { peerId }) => {
           if (role === "participant" && peerId === hostPeerIdRef.current) {
             callbacksRef.current.onRoomClosed?.();
           }
-        };
+        });
 
-        roomStateAction.onMessage = (data, { peerId }) => {
+        roomStateAction.onMessage((data, { peerId }) => {
           if (role !== "participant" || !isGroupExamRoomState(data)) return;
           if (peerId === hostPeerIdRef.current) {
             callbacksRef.current.onRoomState?.(data);
           } else if (!hostPeerIdRef.current) {
             pendingRoomStateRef.current = { state: data, peerId };
           }
-        };
+        });
 
-        kickAction.onMessage = (_, { peerId }) => {
+        kickAction.onMessage((_, { peerId }) => {
           if (role === "participant" && peerId === hostPeerIdRef.current) {
             callbacksRef.current.onKicked?.();
           }
-        };
+        });
 
-        room.onPeerJoin = (peerId) => {
+        room.onPeerJoin(({ peerId }) => {
           void identityAction
             .send(
               {
@@ -661,9 +660,9 @@ export function useExamRoomConnection({
                 }
               });
           }
-        };
+        });
 
-        room.onPeerLeave = (peerId) => {
+        room.onPeerLeave(({ peerId }) => {
           if (role === "host") {
             callbacksRef.current.onParticipantLeave?.(peerId);
           } else if (peerId === hostPeerIdRef.current) {
@@ -671,7 +670,7 @@ export function useExamRoomConnection({
             setTransportStatus("connecting");
             setAutomaticReconnectToken((current) => current + 1);
           }
-        };
+        });
 
         if (role === "participant") {
           // Sau khi bị kick, room cũ đóng rồi được tạo lại khá nhanh. Gửi lại

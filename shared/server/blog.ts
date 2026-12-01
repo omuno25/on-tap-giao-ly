@@ -3,9 +3,9 @@ import "server-only";
 import fs from "node:fs";
 import path from "node:path";
 import matter from "gray-matter";
-import { getRootPath, readContent } from "@/shared/server/file-manager";
+import { getContentPath, readContent } from "@/shared/server/file-manager";
 
-const BLOG_DIRECTORY = getRootPath("content", "blog");
+const BLOG_DIRECTORY = getContentPath("blog");
 
 export const BLOG_META = {
   eyebrow: "Góc học tập",
